@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Agent KYC</title>
+<style>
+:root {
+  --bg:#060d1c; --panel:#0b1425; --card:#0f1c30; --border:#162a45;
+  --accent:#0088ff; --cyan:#00c8ff; --text:#c5d5e8; --muted:#4a6580;
+  --ok:#00e676; --ko:#ff3d57; --warn:#ffb300; --hh:48px;
+}
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+html,body { height:100%; overflow:hidden; background:var(--bg);
+  color:var(--text); font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif; }
+
+/* ── HEADER ──────────────────────────────── */
+header {
+  height:var(--hh); background:var(--panel); border-bottom:1px solid var(--border);
+  display:flex; align-items:center; padding:0 18px; gap:12px; flex-shrink:0; }
+.logo { width:30px; height:30px; border-radius:7px;
+  background:linear-gradient(135deg,#004eb3,var(--accent));
+  display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.logo svg { width:16px; height:16px; }
+.brand { font-size:15px; font-weight:800; color:#fff; letter-spacing:.3px; }
+.brand b { color:var(--cyan); font-weight:800; }
+.phase-tabs { margin-left:auto; display:flex; gap:4px; }
+.ptab {
+  padding:4px 10px; border-radius:5px; font-size:10px; font-weight:700;
+  letter-spacing:.8px; text-transform:uppercase; color:var(--muted);
+  border:1px solid transparent; background:transparent; }
+.ptab.active { background:rgba(0,136,255,.12); border-color:rgba(0,136,255,.3); color:var(--cyan); }
+.ptab.done   { background:rgba(0,230,118,.08); border-color:rgba(0,230,118,.2); color:var(--ok); }
+
+/* ── LAYOUT ──────────────────────────────── */
+.layout { display:flex; height:calc(100vh - var(--hh)); }
+
+/* ── CAMERA PANEL ────────────────────────── */
+.cam-panel { flex:1; min-width:0; display:flex; flex-direction:column; background:#000; }
+.cam-view { flex:1; position:relative; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; min-height:0; }
+#video { width:100%; height:100%; object-fit:cover; display:block; }
+#guideCanvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+
+/* scan overlay */
+.scan-overlay { position:absolute; inset:0; display:none; overflow:hidden; pointer-events:none; }
+.scan-overlay.on { display:block; }
+.scan-line { position:absolute; left:0; right:0; height:2px;
+  background:linear-gradient(90deg,transparent,var(--cyan),transparent);
+  box-shadow:0 0 14px var(--cyan); animation:scanAnim 1.6s ease-in-out infinite; }
+@keyframes scanAnim { 0%{top:4%} 50%{top:92%} 100%{top:4%} }
+
+/* flash */
+.flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none;
+  z-index:30; transition:opacity .4s ease; }
+
+/* guidance badge */
+.guidance {
+  position:absolute; top:14px; left:50%; transform:translateX(-50%);
+  background:rgba(6,13,28,.82); border:1px solid var(--border); border-radius:20px;
+  padding:6px 16px; font-size:12px; font-weight:600; white-space:nowrap;
+  backdrop-filter:blur(8px); color:var(--text); transition:all .3s; pointer-events:none; }
+.guidance.ok   { border-color:rgba(0,230,118,.5); color:var(--ok); }
+.guidance.warn { border-color:rgba(255,179,0,.5);  color:var(--warn); }
+.guidance.ko   { border-color:rgba(255,61,87,.4);  color:#ff8090; }
+
+/* countdown ring */
+.cring {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:84px; height:84px; display:none;
+  align-items:center; justify-content:center; pointer-events:none; }
+.cring.on { display:flex; }
+.cring svg { position:absolute; top:0; left:0; width:84px; height:84px; transform:rotate(-90deg); }
+.cring circle { fill:none; stroke:var(--ok); stroke-width:3;
+  stroke-dasharray:239; stroke-dashoffset:239; stroke-linecap:round; transition:stroke-dashoffset .12s linear; }
+.cring-num { font-size:30px; font-weight:900; color:var(--ok); position:relative; z-index:1; }
+
+/* quality bar (bottom overlay) */
+.q-bar {
+  position:absolute; bottom:0; left:0; right:0;
+  background:linear-gradient(transparent,rgba(0,0,0,.82));
+  padding:28px 16px 12px; display:none; flex-direction:column; gap:7px; pointer-events:none; }
+.q-bar.on { display:flex; }
+.q-row { display:flex; align-items:center; gap:8px; }
+.q-lbl { font-size:10px; font-weight:700; letter-spacing:.7px; text-transform:uppercase;
+  color:rgba(255,255,255,.4); width:72px; flex-shrink:0; }
+.q-track { flex:1; height:3px; background:rgba(255,255,255,.08); border-radius:2px; overflow:hidden; }
+.q-fill  { height:100%; border-radius:2px; width:0; transition:width .28s, background .28s; }
+.q-val   { font-size:10px; font-weight:700; width:34px; text-align:right; flex-shrink:0; }
+
+/* ── CONTROLS BAR ────────────────────────── */
+.controls {
+  flex-shrink:0; background:var(--panel); border-top:1px solid var(--border);
+  padding:10px 16px; display:flex; gap:10px; align-items:center; }
+.btn { border:none; border-radius:8px; font-size:13px; font-weight:600;
+  cursor:pointer; padding:9px 18px; letter-spacing:.2px;
+  transition:filter .15s, transform .1s, opacity .15s; }
+.btn:disabled { opacity:.3; cursor:not-allowed; }
+.btn-sec { background:var(--card); color:var(--text); border:1px solid var(--border); }
+.btn-sec:hover:not(:disabled) { border-color:var(--accent); color:var(--cyan); }
+.btn-sec.danger { border-color:rgba(255,61,87,.3); color:var(--ko); }
+.btn-sec.danger:hover:not(:disabled) { border-color:var(--ko); background:rgba(255,61,87,.06); }
+.btn-pri { background:linear-gradient(135deg,#0055cc,var(--accent)); color:#fff; flex:1; }
+.btn-pri:hover:not(:disabled) { filter:brightness(1.1); transform:translateY(-1px); }
+.cam-ind { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); flex-shrink:0; }
+.cdot { width:7px; height:7px; border-radius:50%; background:#1a2a3a; }
+.cdot.on { background:var(--ok); box-shadow:0 0 6px var(--ok); animation:dotPulse 2s infinite; }
+@keyframes dotPulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+
+/* ── RESULT PANEL ────────────────────────── */
+.result-panel {
+  width:360px; flex-shrink:0; background:var(--panel);
+  border-left:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+.rp-body { flex:1; overflow-y:auto; display:flex; flex-direction:column; }
+.rp-body::-webkit-scrollbar { width:3px; }
+.rp-body::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+/* IDLE */
+.idle-view {
+  flex:1; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; padding:28px; text-align:center; gap:14px; }
+.idle-icon { width:56px; height:56px; border-radius:14px; background:var(--card);
+  border:1px solid var(--border); display:flex; align-items:center; justify-content:center; }
+.idle-icon svg { width:26px; height:26px; opacity:.25; }
+.idle-title { font-size:14px; font-weight:700; color:#fff; }
+.idle-desc  { font-size:12px; line-height:1.8; color:var(--muted); }
+
+/* PHASE HEADER */
+.phase-hdr { flex-shrink:0; padding:14px 16px 10px; border-bottom:1px solid var(--border); display:none; }
+.phase-hdr.on { display:block; }
+.phase-sup { font-size:9px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+.phase-name { font-size:19px; font-weight:900; color:#fff; }
+.phase-name span { color:var(--cyan); }
+
+/* THUMBNAIL */
+.thumb { margin:12px 16px 0; border-radius:7px; overflow:hidden;
+  border:1px solid var(--border); display:none; }
+.thumb img { width:100%; display:block; }
+
+/* STEP LIST */
+.steps { display:flex; flex-direction:column; }
+
+/* step card */
+.step {
+  border-bottom:1px solid var(--border);
+  padding:13px 16px;
+  opacity:0; transform:translateX(18px);
+  transition:opacity .32s ease, transform .32s ease; }
+.step.show { opacity:1; transform:translateX(0); }
+
+.step-hd { display:flex; align-items:center; gap:9px; margin-bottom:0; }
+.step-num {
+  width:26px; height:26px; border-radius:7px; font-size:11px; font-weight:800;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.step-num.idle    { background:rgba(74,101,128,.18); color:var(--muted); }
+.step-num.running { background:rgba(0,136,255,.15); color:var(--accent); animation:iconPulse .8s ease-in-out infinite alternate; }
+.step-num.ok      { background:rgba(0,230,118,.14); color:var(--ok); }
+.step-num.ko      { background:rgba(255,61,87,.14); color:var(--ko); }
+.step-num.skip    { background:rgba(74,101,128,.1); color:var(--muted); opacity:.6; }
+@keyframes iconPulse { from{opacity:.45} to{opacity:1} }
+.step-title { font-size:12px; font-weight:700; flex:1; }
+.step-badge {
+  font-size:9px; font-weight:700; padding:3px 8px; border-radius:20px;
+  letter-spacing:.4px; text-transform:uppercase; }
+.step-badge.run  { background:rgba(0,136,255,.1);  color:var(--accent); border:1px solid rgba(0,136,255,.22); }
+.step-badge.ok   { background:rgba(0,230,118,.1);  color:var(--ok);     border:1px solid rgba(0,230,118,.22); }
+.step-badge.ko   { background:rgba(255,61,87,.1);  color:var(--ko);     border:1px solid rgba(255,61,87,.22); }
+.step-badge.skip { background:rgba(74,101,128,.1); color:var(--muted);  border:1px solid rgba(74,101,128,.2); }
+
+/* score bar */
+.sbar-wrap { display:flex; align-items:center; gap:8px; margin:8px 0 6px; }
+.sbar-track { flex:1; height:3px; background:rgba(255,255,255,.06); border-radius:2px; overflow:hidden; }
+.sbar-fill { height:100%; border-radius:2px; width:0; transition:width .7s cubic-bezier(.4,0,.2,1); }
+.sbar-fill.ok { background:linear-gradient(90deg,#00aa55,#00e676); }
+.sbar-fill.ko { background:linear-gradient(90deg,#cc0022,#ff3d57); }
+.sbar-pct { font-size:10px; font-weight:700; width:34px; text-align:right; flex-shrink:0; }
+
+/* detail lines */
+.details { display:flex; flex-direction:column; gap:3px; }
+.dl { font-size:10px; color:var(--muted); line-height:1.55; display:flex; gap:5px; }
+.dl::before { content:'›'; flex-shrink:0; }
+.dl.err { color:#ff8090; }
+.dl.wrn { color:#ffd066; }
+
+/* spinner step */
+.spin-step { display:flex; align-items:center; gap:10px;
+  padding:13px 16px; color:var(--muted); font-size:12px; }
+.mini-spin { width:18px; height:18px; border:2px solid rgba(0,136,255,.18);
+  border-top-color:var(--accent); border-radius:50%; animation:spin .6s linear infinite; flex-shrink:0; }
+@keyframes spin { to{transform:rotate(360deg)} }
+
+/* ACTIONS */
+.actions { flex-shrink:0; padding:12px 16px; border-top:1px solid var(--border); display:none; flex-direction:column; gap:8px; }
+.actions.on { display:flex; }
+.btn-full { width:100%; padding:10px; font-size:13px; }
+.btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
+.btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--accent); }
+
+/* DECISION */
+.decision {
+  margin:14px 16px; padding:20px 16px; border-radius:12px;
+  border:1px solid var(--border); background:var(--card); text-align:center;
+  display:none; opacity:0; transform:scale(.95);
+  transition:opacity .4s ease, transform .4s ease; }
+.decision.on { display:block; }
+.decision.show { opacity:1; transform:scale(1); }
+.dec-icon {
+  width:44px; height:44px; border-radius:50%; margin:0 auto 10px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:18px; font-weight:900; }
+.dec-icon.ok  { background:rgba(0,230,118,.1);  color:var(--ok);   border:2px solid rgba(0,230,118,.3); }
+.dec-icon.ko  { background:rgba(255,61,87,.1);  color:var(--ko);   border:2px solid rgba(255,61,87,.3); }
+.dec-icon.rsv { background:rgba(255,179,0,.1);  color:var(--warn); border:2px solid rgba(255,179,0,.3); }
+.dec-label { font-size:17px; font-weight:900; letter-spacing:.4px; margin-bottom:4px; }
+.dec-label.ok  { color:var(--ok); }
+.dec-label.ko  { color:var(--ko); }
+.dec-label.rsv { color:var(--warn); }
+.dec-sub { font-size:11px; color:var(--muted); line-height:1.5; margin-bottom:12px; }
+.dec-score-row { display:flex; justify-content:space-between; font-size:10px; color:var(--muted); margin-bottom:5px; }
+.dec-score-val { font-weight:700; }
+
+/* ── RESPONSIVE ──────────────────────────── */
+@media (max-width:680px) {
+  .layout { flex-direction:column; }
+  .result-panel { width:100%; border-left:none; border-top:1px solid var(--border); max-height:52vh; flex-shrink:0; }
+  .cam-panel { min-height:0; }
+}
+@media (max-height:500px) {
+  :root { --hh:40px; }
+  .controls { padding:7px 12px; }
+}
+</style>
+<!-- TensorFlow.js (WebGL backend — sharpness LoG CNN) -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@4.1.1/dist/tesseract.min.js"></script>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="1" y="3" width="14" height="10" rx="1.5" stroke="white" stroke-width="1.4"/>
+      <circle cx="5.5" cy="7.5" r="1.5" fill="white"/>
+      <path d="M9 6h3.5M9 8.5h2.5M9 11h3.5" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <span class="brand">Agent <b>KYC</b></span>
+  <div class="phase-tabs">
+    <div class="ptab" id="t1">Recto</div>
+    <div class="ptab" id="t2">Verso</div>
+    <div class="ptab" id="t3">Décision</div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- ═══ CAMERA ═══ -->
+  <div class="cam-panel">
+    <div class="cam-view" id="camView">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="guideCanvas"></canvas>
+
+      <div class="scan-overlay" id="scanOverlay"><div class="scan-line"></div></div>
+      <div class="flash" id="flashEl"></div>
+
+      <div class="guidance" id="guidance">Activez la caméra</div>
+
+      <div class="cring" id="cring">
+        <svg viewBox="0 0 84 84"><circle id="cringCircle" cx="42" cy="42" r="38"/></svg>
+        <div class="cring-num" id="cringNum">3</div>
+      </div>
+
+      <div class="q-bar" id="qBar">
+        <div class="q-row">
+          <div class="q-lbl">Éclairage</div>
+          <div class="q-track"><div class="q-fill" id="qLF"></div></div>
+          <div class="q-val" id="qLV" style="color:var(--muted)">—</div>
+        </div>
+        <div class="q-row">
+          <div class="q-lbl">Netteté</div>
+          <div class="q-track"><div class="q-fill" id="qSF"></div></div>
+          <div class="q-val" id="qSV" style="color:var(--muted)">—</div>
+        </div>
+        <div class="q-row">
+          <div class="q-lbl">Cadrage</div>
+          <div class="q-track"><div class="q-fill" id="qAF"></div></div>
+          <div class="q-val" id="qAV" style="color:var(--muted)">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="btn btn-sec" id="btnCam" onclick="toggleCam()">Activer la caméra</button>
+      <button class="btn btn-pri" id="btnCap" onclick="doCapture()" disabled>
+        Capturer — <span id="capLbl">Recto</span>
+      </button>
+      <div class="cam-ind">
+        <div class="cdot" id="cdot"></div>
+        <span id="cdotTxt">Off</span>
+        <span id="resTxt" style="margin-left:6px;font-size:10px;color:var(--muted);display:none"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ RESULTS ═══ -->
+  <div class="result-panel">
+    <div class="rp-body" id="rpBody">
+
+      <div class="idle-view" id="idleView">
+        <div class="idle-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <circle cx="8.5" cy="11.5" r="2"/>
+            <path d="M12.5 9.5h5M12.5 12h4M12.5 14.5h5"/>
+          </svg>
+        </div>
+        <div class="idle-title">Prêt à analyser</div>
+        <div class="idle-desc">Activez la caméra, cadrez la CNI recto dans le guide, et lancez la capture.</div>
+      </div>
+
+      <div class="phase-hdr" id="phaseHdr">
+        <div class="phase-sup">Validation en cours</div>
+        <div class="phase-name" id="phaseName"><span>01</span> — Recto</div>
+      </div>
+
+      <div class="thumb" id="thumb"><img id="thumbImg" src="" alt=""></div>
+
+      <div class="steps" id="steps"></div>
+
+      <div class="decision" id="decCard">
+        <div class="dec-icon" id="decIcon">—</div>
+        <div class="dec-label" id="decLabel">—</div>
+        <div class="dec-sub" id="decSub">—</div>
+        <div class="dec-score-row">
+          <span>Score de validation</span>
+          <span class="dec-score-val" id="decScore">—</span>
+        </div>
+        <div class="sbar-track"><div class="sbar-fill" id="decFill" style="width:0"></div></div>
+      </div>
+
+    </div>
+
+    <div class="actions" id="actBar"></div>
+  </div>
+
+</div>
+
+<canvas id="capCanvas" style="display:none"></canvas>
+
+<script>
+/* ═══════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════ */
+const RATIO      = 85.6 / 54;   // ISO 7810 ID-1
+const ANALYSE_MS = 280;
+const CD_SEC     = 3;
+const MIN_Q      = 60;           // cadrage ≥ 60% pour déclencher la capture
+const CIRC       = 2 * Math.PI * 38; // svg circle r=38
+/* Resolution targets — progressive fallback best→acceptable */
+const RES_TARGETS = [
+  { facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160} },
+  { facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080} },
+  { facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}  },
+  { facingMode:{ideal:'environment'} },
+  {}
+];
+const SRV_MIN_W = 1280, SRV_MIN_H = 720;
+const SOFT_OVERRIDE = 30; // frames of persistent low-sharpness before bypass
+
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+let camStream = null, isCamOn = false, isCapturing = false, isReady = false;
+let qL = 0, qS = 0, qA = 0;          // quality scores 0-100 (smoothed)
+let cdSec = CD_SEC, cdTimer = null;
+let rafId = null, aTimer = null;
+let canvW = 0, canvH = 0;
+let lastHint = '';
+let phase = 'recto';              // 'recto' | 'verso' | 'decision'
+let sessionId = null;             // Session ID multiétapes
+let rectoRes = null, versoRes = null;
+let coherenceRes = null, decisionRes = null;
+let camActualW = 0, camActualH = 0;
+let tfReady = false, tfKernel = null;
+let ocrWorker = null, ocrReady = false, ocrLoading = false;
+let sharpBaseline = null, calibBuf = [];
+const CALIB_N = 20;
+let notReadyCount = 0;  // hysteresis counter
+let softCount = 0;      // frames consécutives de faible netteté
+let manualCaptureMode = false; // une fois la première capture faite, le bouton devient restart
+let cdRunning = false;  // vrai si compte à rebours en cours → protège des oscillations
+
+/* DOM refs */
+const video    = document.getElementById('video');
+const gCv      = document.getElementById('guideCanvas');
+const capCv    = document.getElementById('capCanvas');
+const gCtx     = gCv.getContext('2d');
+const btnCam   = document.getElementById('btnCam');
+const btnCap   = document.getElementById('btnCap');
+const capLbl   = document.getElementById('capLbl');
+const cdot     = document.getElementById('cdot');
+const cdotTxt  = document.getElementById('cdotTxt');
+const flashEl  = document.getElementById('flashEl');
+const scanOv   = document.getElementById('scanOverlay');
+const guidEl   = document.getElementById('guidance');
+const cring    = document.getElementById('cring');
+const cringNum = document.getElementById('cringNum');
+const cringCrc = document.getElementById('cringCircle');
+const qBar     = document.getElementById('qBar');
+const idleView = document.getElementById('idleView');
+const phaseHdr = document.getElementById('phaseHdr');
+const phaseName= document.getElementById('phaseName');
+const thumb    = document.getElementById('thumb');
+const thumbImg = document.getElementById('thumbImg');
+const stepsEl  = document.getElementById('steps');
+const decCard  = document.getElementById('decCard');
+const decIcon  = document.getElementById('decIcon');
+const decLabel = document.getElementById('decLabel');
+const decSub   = document.getElementById('decSub');
+const decScore = document.getElementById('decScore');
+const decFill  = document.getElementById('decFill');
+const actBar   = document.getElementById('actBar');
+
+/* tmp canvas for analysis */
+const tmpCv  = document.createElement('canvas');
+const tmpCtx = tmpCv.getContext('2d');
+
+/* ═══════════════════════════
+   TF.JS SHARPNESS ENGINE
+═══════════════════════════ */
+async function initTF() {
+  try {
+    await tf.ready();
+    /* Laplacian-of-Gaussian 5×5 kernel
+       Resolution-independent: normalised by sqrt(pixel count). */
+    const logK = [
+       0,  0, -1,  0,  0,
+       0, -1, -2, -1,  0,
+      -1, -2, 16, -2, -1,
+       0, -1, -2, -1,  0,
+       0,  0, -1,  0,  0
+    ];
+    tfKernel = tf.tensor4d(logK.map(v => [[[v]]]), [5, 5, 1, 1]);
+    tfReady = true;
+  } catch(e) {
+    console.warn('[TF] fallback to CPU:', e.message);
+    tfReady = false;
+  }
+}
+
+async function initOCR() {
+  if (ocrReady || ocrLoading || typeof Tesseract === 'undefined') return;
+  ocrLoading = true;
+  try {
+    ocrWorker = Tesseract.createWorker({
+      logger: m => {
+        if (m.status === 'recognizing text') {
+          const pct = Math.round((m.progress || 0) * 100);
+          setG('neutral', `OCR ${pct}%`);
+        }
+      }
+    });
+    await ocrWorker.load();
+    await ocrWorker.loadLanguage('fra');
+    await ocrWorker.initialize('fra');
+    ocrReady = true;
+  } catch (e) {
+    console.warn('[OCR] init failed', e);
+    ocrWorker = null;
+  } finally {
+    ocrLoading = false;
+  }
+}
+
+function computeSharpnessTF(grayData, W, H) {
+  if (!tfReady || !tfKernel) return null;
+  try {
+    return tf.tidy(() => {
+      const t = tf.tensor(Array.from(grayData), [H, W]).toFloat().div(255).reshape([1, H, W, 1]);
+      const lap = tf.conv2d(t, tfKernel, 1, 'valid');
+      const mean = lap.mean();
+      const variance = lap.sub(mean).square().mean();
+      const norm = Math.sqrt(W * H) / 340; // 340 ≈ sqrt(1280×90)
+      return variance.sqrt().div(norm).dataSync()[0];
+    });
+  } catch(e) { return null; }
+}
+
+function updateResDisplay() {
+  const el = document.getElementById('resTxt');
+  if (!el || !camActualW) return;
+  const isPortrait = camActualW < camActualH;
+  const wL = isPortrait ? camActualH : camActualW;
+  const hL = isPortrait ? camActualW : camActualH;
+  el.textContent = wL + '×' + hL;
+  el.style.color = (wL >= SRV_MIN_W && hL >= SRV_MIN_H) ? 'var(--ok)' : 'var(--warn)';
+  el.style.display = 'inline';
+}
+
+/* ═══════════════════════════════════════════
+   CAMERA
+═══════════════════════════════════════════ */
+async function toggleCam() {
+  isCamOn ? stopCam() : await startCam();
+}
+
+async function startCam() {
+  let stream = null, lastErr = null;
+  for (const c of RES_TARGETS) {
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: c }); break; }
+    catch(e) { lastErr = e; }
+  }
+  if (!stream) {
+    setG('ko', 'Caméra inaccessible — ' + (lastErr ? lastErr.message : '?'));
+    return;
+  }
+  camStream = stream;
+  video.srcObject = stream;
+  await video.play();
+  const track    = stream.getVideoTracks()[0];
+  const settings = track ? track.getSettings() : {};
+  camActualW = settings.width  || video.videoWidth  || 0;
+  camActualH = settings.height || video.videoHeight || 0;
+  updateResDisplay();
+  const portrait = camActualW && camActualW < camActualH;
+  sharpBaseline = null; calibBuf = [];
+  initTF();
+  initOCR();
+  isCamOn = true;
+  btnCam.textContent = 'Arrêter';
+  btnCam.classList.add('danger');
+  cdot.classList.add('on');
+  cdotTxt.textContent = 'Active';
+  qBar.classList.add('on');
+  setG(portrait ? 'warn' : 'neutral',
+       portrait ? 'Tournez le téléphone en mode paysage'
+                : 'Cadrez la carte dans le guide…');
+  startLoop();
+}
+
+function stopCam() {
+  cancelAnimationFrame(rafId);
+  clearInterval(aTimer);
+  stopCD();
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; video.srcObject = null; isCamOn = false; isReady = false; notReadyCount = 0; cdRunning = false;
+  sharpBaseline = null; calibBuf = []; softCount = 0; manualCaptureMode = false;
+  camActualW = 0; camActualH = 0;
+  const resEl = document.getElementById('resTxt');
+  if (resEl) resEl.style.display = 'none';
+  btnCam.textContent = 'Activer la caméra';
+  btnCam.classList.remove('danger');
+  btnCap.disabled = true;
+  updateCaptureButton();
+  cdot.classList.remove('on');
+  cdotTxt.textContent = 'Off';
+  qBar.classList.remove('on');
+  setG('neutral', 'Activez la caméra');
+  gCtx.clearRect(0, 0, gCv.width, gCv.height);
+}
+
+/* ═══════════════════════════════════════════
+   RENDER LOOP
+═══════════════════════════════════════════ */
+function startLoop() {
+  function frame() {
+    if (!isCamOn) return;
+    syncCanvas();
+    drawGuide();
+    rafId = requestAnimationFrame(frame);
+  }
+  rafId = requestAnimationFrame(frame);
+  aTimer = setInterval(analyzeFrame, ANALYSE_MS);
+}
+
+function syncCanvas() {
+  const r = gCv.parentElement.getBoundingClientRect();
+  if (r.width !== canvW || r.height !== canvH) {
+    gCv.width = r.width; gCv.height = r.height;
+    canvW = r.width; canvH = r.height;
+  }
+}
+
+/* ═══════════════════════════════════════════
+   GUIDE DRAWING (60 fps)
+═══════════════════════════════════════════ */
+function guideRect() {
+  const W = gCv.width, H = gCv.height;
+  const pad = Math.min(W, H) * 0.07;
+  let gw = W - pad * 2, gh = gw / RATIO;
+  if (gh > H - pad * 2) { gh = H - pad * 2; gw = gh * RATIO; }
+  return { x:(W-gw)/2, y:(H-gh)/2, w:gw, h:gh };
+}
+
+function drawGuide() {
+  const W = gCv.width, H = gCv.height;
+  const g = guideRect();
+  gCtx.clearRect(0, 0, W, H);
+  if (isCapturing) return;
+
+  /* darken outside */
+  gCtx.save();
+  gCtx.fillStyle = 'rgba(0,0,0,.55)';
+  gCtx.fillRect(0, 0, W, H);
+  gCtx.clearRect(g.x, g.y, g.w, g.h);
+  gCtx.restore();
+
+  /* corner color */
+  const clr = isReady ? '#00e676' : (qA >= 60 ? '#ffb300' : '#00c8ff');
+  const lw  = Math.max(2.5, W * .004);
+  const cs  = Math.min(g.w, g.h) * .115;
+
+  gCtx.save();
+  if (isReady) { gCtx.shadowColor = '#00e676'; gCtx.shadowBlur = 16; }
+  gCtx.strokeStyle = clr; gCtx.lineWidth = lw;
+  gCtx.lineCap = 'round'; gCtx.lineJoin = 'round';
+  [ [g.x,     g.y,      1, 1],
+    [g.x+g.w, g.y,     -1, 1],
+    [g.x,     g.y+g.h,  1,-1],
+    [g.x+g.w, g.y+g.h, -1,-1] ]
+  .forEach(([cx,cy,dx,dy]) => {
+    gCtx.beginPath();
+    gCtx.moveTo(cx+dx*cs, cy); gCtx.lineTo(cx, cy); gCtx.lineTo(cx, cy+dy*cs);
+    gCtx.stroke();
+  });
+  gCtx.shadowBlur = 0; gCtx.restore();
+
+  /* hint text inside guide */
+  if (!isReady && lastHint) {
+    gCtx.save();
+    gCtx.font = `600 ${Math.max(11, g.h*.065)}px -apple-system,sans-serif`;
+    gCtx.fillStyle = 'rgba(0,200,255,.55)';
+    gCtx.textAlign = 'center'; gCtx.textBaseline = 'middle';
+    gCtx.fillText(lastHint, g.x + g.w/2, g.y + g.h/2);
+    gCtx.restore();
+  }
+
+  /* face label */
+  gCtx.save();
+  gCtx.font = `700 ${Math.max(9,g.h*.058)}px -apple-system,sans-serif`;
+  gCtx.fillStyle = 'rgba(0,200,255,.35)';
+  gCtx.textAlign = 'center';
+  gCtx.fillText('CNI — ' + (phase === 'recto' ? 'RECTO' : 'VERSO'), g.x + g.w/2, g.y - 10);
+  gCtx.restore();
+}
+
+/* ═══════════════════════════════════════════
+   FRAME ANALYSIS (every 280 ms)
+═══════════════════════════════════════════ */
+function analyzeFrame() {
+  if (!isCamOn || isCapturing || !video.videoWidth) return;
+
+  const W = gCv.width, H = gCv.height;
+  const g = guideRect();
+  const vw = video.videoWidth, vh = video.videoHeight;
+
+  /* Full frame thumbnail */
+  const FW = 320, FH = Math.round(320 * vh / vw);
+  tmpCv.width = FW; tmpCv.height = FH;
+  tmpCtx.drawImage(video, 0, 0, FW, FH);
+  const d = tmpCtx.getImageData(0, 0, FW, FH).data;
+
+  /* Grayscale */
+  const gray = new Uint8Array(FW * FH);
+  for (let i = 0; i < FW * FH; i++)
+    gray[i] = Math.round(.299*d[i*4] + .587*d[i*4+1] + .114*d[i*4+2]);
+
+  /* Map guide → thumbnail, en corrigeant l'effet object-fit:cover
+     La vidéo est recadrée à l'affichage : le guide CSS ne correspond pas
+     directement à la frame brute. On recalcule les coords vidéo réelles. */
+  const cvScale = Math.max(W / vw, H / vh);   // facteur CSS cover
+  const offX    = (vw * cvScale - W) / 2;      // marge gauche cachée (px écran)
+  const offY    = (vh * cvScale - H) / 2;      // marge haute cachée (px écran)
+  // Guide en coordonnées vidéo natives
+  const vgX = (g.x + offX) / cvScale, vgY = (g.y + offY) / cvScale;
+  const vgW = g.w / cvScale,          vgH = g.h / cvScale;
+  // Guide en coordonnées thumbnail
+  const gx = (vgX / vw) * FW, gy = (vgY / vh) * FH;
+  const gw = (vgW / vw) * FW, gh = (vgH / vh) * FH;
+  const p  = Math.min(gw, gh) * .08; // inner padding
+
+  /* Texture & luminosity helpers */
+  function tex(rx, ry, rw, rh) {
+    const x1=Math.max(1,Math.round(rx)), y1=Math.max(1,Math.round(ry));
+    const x2=Math.min(FW-2,Math.round(rx+rw)), y2=Math.min(FH-2,Math.round(ry+rh));
+    if (x2<=x1||y2<=y1) return 0;
+    let s=0,c=0;
+    for (let y=y1;y<y2;y++) for (let x=x1;x<x2;x++) {
+      const i=y*FW+x;
+      const dx2=gray[i+1]-gray[i-1], dy2=gray[i+FW]-gray[i-FW];
+      s+=Math.sqrt(dx2*dx2+dy2*dy2); c++;
+    }
+    return c?s/c:0;
+  }
+  function lum(rx, ry, rw, rh) {
+    const x1=Math.max(0,Math.round(rx)),y1=Math.max(0,Math.round(ry));
+    const x2=Math.min(FW-1,Math.round(rx+rw)),y2=Math.min(FH-1,Math.round(ry+rh));
+    if (x2<=x1||y2<=y1) return 128;
+    let s=0,c=0;
+    for (let y=y1;y<y2;y++) for (let x=x1;x<x2;x++) { s+=gray[y*FW+x]; c++; }
+    return c?s/c:128;
+  }
+
+  /* Compute regions */
+  const tGuide  = tex(gx+p, gy+p, gw-p*2, gh-p*2);
+  const tTop    = tex(gx, Math.max(0,gy-gh*.45), gw, gh*.35);
+  const tBot    = tex(gx, gy+gh, gw, Math.min(gh*.35, FH-(gy+gh)));
+  const tLeft   = tex(Math.max(0,gx-gw*.45), gy, gw*.35, gh);
+  const tRight  = tex(gx+gw, gy, Math.min(gw*.35, FW-(gx+gw)), gh);
+  const lGuide  = lum(gx+p, gy+p, gw-p*2, gh-p*2);
+
+  /* ── Luminosity score ── */
+  let lumScore;
+  if      (lGuide < 45)  lumScore = Math.max(0, (lGuide/45)*40);
+  else if (lGuide < 80)  lumScore = 40 + ((lGuide-45)/35)*60;
+  else if (lGuide < 185) lumScore = 100;
+  else                   lumScore = Math.max(0, 100 - ((lGuide-185)/55)*80);
+
+  /* ── Sharpness — TF.js LoG ou Sobel CPU, calibré par appareil ── */
+  const gxI = Math.max(0, Math.round(gx+p)), gyI = Math.max(0, Math.round(gy+p));
+  const gwI = Math.max(8, Math.round(gw-p*2)), ghI = Math.max(8, Math.round(gh-p*2));
+  const roiGray = new Uint8Array(gwI * ghI);
+  for (let row = 0; row < ghI; row++) {
+    const srcRow = Math.min(gyI + row, FH - 1);
+    for (let col = 0; col < gwI; col++)
+      roiGray[row * gwI + col] = gray[srcRow * FW + Math.min(gxI + col, FW - 1)];
+  }
+  let rawSharp = computeSharpnessTF(roiGray, gwI, ghI);
+  if (rawSharp == null) {
+    let s = 0, cnt = 0;
+    for (let row = 1; row < ghI-1; row++) for (let col = 1; col < gwI-1; col++) {
+      const ii = row*gwI+col;
+      const gx2 = roiGray[ii+1]-roiGray[ii-1], gy2 = roiGray[ii+gwI]-roiGray[ii-gwI];
+      s += Math.sqrt(gx2*gx2 + gy2*gy2); cnt++;
+    }
+    rawSharp = cnt ? (s/cnt) / Math.max(1, Math.sqrt(gwI*ghI)/120) : 0;
+  }
+  let sharpScore;
+  if (sharpBaseline === null) {
+    calibBuf.push(rawSharp);
+    if (calibBuf.length >= CALIB_N) {
+      const sorted = [...calibBuf].sort((a,b)=>a-b);
+      sharpBaseline = Math.max(sorted[Math.floor(sorted.length * 0.80)], 0.001);
+    }
+    sharpScore = 0; // En calibration : netteté non encore mesurée → ne pas déclencher
+  } else {
+    sharpScore = Math.min(100, (rawSharp / sharpBaseline) * 85);
+  }
+
+  /* ── Alignment : texture ABSOLUE dans la zone guide ──────────────────────
+     Une CNI a toujours une forte texture (texte, photo, guilloché).
+     On mesure tGuide directement — aucune comparaison relative.
+
+     Barème (thumbnail 320 px) :
+       tGuide < 2  → fond vide               → score ≈ 10
+       tGuide = 4  → carte vaguement visible → score ≈ 40
+       tGuide = 6  → carte présente ~60 %    → score  60  ← capture OK
+       tGuide = 9  → bien cadré              → score  80
+       tGuide ≥ 12 → excellent               → score 100
+
+     Le serveur Python est le vrai arbitre — on veut juste détecter
+     qu'il y a quelque chose de textured dans le guide.
+  ─────────────────────────────────────────────────────────────────────── */
+  let alignScore;
+  if (tGuide <= 6) {
+    alignScore = (tGuide / 6) * 60;
+  } else {
+    alignScore = Math.min(100, 60 + ((tGuide - 6) / 6) * 40);
+  }
+
+  /* Indications directionnelles — uniquement pour guider, sans impact score */
+  const surround = Math.max(tTop, tBot, tLeft, tRight, 0.5);
+  let hint = '';
+  if (tGuide < 2.5) {
+    hint = 'Rapprochez et cadrez la carte';
+  } else {
+    const sides = { top:tTop, bottom:tBot, left:tLeft, right:tRight };
+    const maxSide = Object.entries(sides).reduce((a,b) => a[1] > b[1] ? a : b);
+    if (maxSide[1] > tGuide * 0.65) {
+      hint = { top:'Descendez la carte', bottom:'Remontez la carte',
+               left:'Décalez vers la droite', right:'Décalez vers la gauche'
+             }[maxSide[0]] || '';
+    }
+  }
+
+  /* ── Smooth ── */
+  qL = qL*.35 + lumScore*.65;
+  qS = qS*.35 + sharpScore*.65;
+  qA = qA*.35 + alignScore*.65;
+  lastHint = hint;
+
+  /* ── Update quality bars ── */
+  setQBar('qLF','qLV', qL);
+  setQBar('qSF','qSV', qS);
+  setQBar('qAF','qAV', qA);
+
+  /* ── Portrait mode live check (orientation écran, pas dimensions capteur) ── */
+  const isPortrait = window.innerHeight > window.innerWidth;
+  if (isPortrait) {
+    setG('warn', 'Tournez le téléphone en mode paysage');
+    /* qA n'est PAS modifié ici — la pénalité passe par alignScore qui sera
+       naturellement bas si la carte n'est pas bien cadrée */
+  }
+
+  /* ── Sharpness soft-override (device limitation bypass) ── */
+  if (qS < 80) { softCount++; } else { softCount = Math.max(0, softCount - 2); }
+  /* After SOFT_OVERRIDE frames, low sharpness becomes acceptable —
+     the Python server validator is the final authority */
+  const sharpOk = qS >= 80 || softCount >= SOFT_OVERRIDE;
+
+  /* ── Overall ready state ─────────────────────────────────────────────
+     Seuils alignés sur les barres de progression :
+       éclairage ≥ 80%  (lumOk)
+       netteté   ≥ 80%  (sharpOk, avec bypass soft-override)
+       cadrage   ≥ 60%  (alignOk via MIN_Q)
+  ─────────────────────────────────────────────────────────────────────── */
+  const lumOk   = qL >= 80;              // éclairage ≥ 80% (surexpo gérée par lumScore < 80 si lGuide ≥ 185)
+  const alignOk = qA >= MIN_Q;           // cadrage ≥ 60%
+  const newReady = lumOk && sharpOk && alignOk;
+
+  /* ── Guidance message ── */
+  if (!isReady || !newReady) {
+    if      (sharpBaseline === null)              setG('neutral', 'Calibration en cours…');
+    else if (!lumOk && qL < 80 && qL >= 0)       setG('warn', 'Éclairage insuffisant — améliorez la lumière');
+    else if (!lumOk && qL > 97)                  setG('warn', 'Surexposé — évitez la lumière directe');
+    else if (qS < 40)                            setG('warn', 'Image floue — stabilisez la caméra');
+    else if (softCount >= SOFT_OVERRIDE && qS < 80)
+                                                 setG('warn', 'Flou persistant — le serveur statuera');
+    else if (hint)                               setG('warn', hint);
+    else if (!alignOk)                           setG('neutral', 'Rapprochez et centrez la carte');
+    else                                         setG('neutral', 'Netteté insuffisante — stabilisez…');
+  }
+
+  /* ── State transitions ─────────────────────────────────────────────────────
+     Une fois le compte à rebours démarré (cdRunning), on ne l'annule plus —
+     les oscillations normales de score ne doivent pas interrompre le flux.
+     Seul un vrai problème (arrêt caméra) réinitialise tout.
+  ───────────────────────────────────────────────────────────────── */
+  if (newReady) {
+    notReadyCount = 0;
+    if (!isReady) {
+      isReady = true;
+      btnCap.disabled = false;
+      updateCaptureButton();
+      setG('ok', 'Carte détectée — appuyez sur Capturer');
+    }
+  } else {
+    notReadyCount++;
+    if (isReady && notReadyCount >= 10) {
+      isReady = false;
+      notReadyCount = 0;
+      btnCap.disabled = true;
+      if (!manualCaptureMode) updateCaptureButton();
+    }
+  }
+}
+
+function setQBar(fillId, valId, score) {
+  const f = document.getElementById(fillId);
+  const v = document.getElementById(valId);
+  const p = Math.min(100, Math.max(0, score));
+  f.style.width = p + '%';
+  const c = p >= 70 ? 'var(--ok)' : p >= 40 ? 'var(--warn)' : 'var(--ko)';
+  f.style.background = c;
+  v.style.color = c;
+  v.textContent = Math.round(p) + '%';
+}
+
+function updateCaptureButton() {
+  btnCap.textContent = manualCaptureMode
+    ? 'Recommencer'
+    : 'Capturer — ' + capLbl.textContent;
+}
+
+/* ═══════════════════════════════════════════
+   GUIDANCE MESSAGE
+═══════════════════════════════════════════ */
+function setG(state, msg) {
+  guidEl.textContent = msg;
+  guidEl.className = 'guidance' + (state !== 'neutral' ? ' ' + state : '');
+}
+
+/* ═══════════════════════════════════════════
+   COUNTDOWN
+═══════════════════════════════════════════ */
+function startCD() {
+  stopCD();
+  cdSec = CD_SEC;
+  cdRunning = true;
+  cring.classList.add('on');
+  updateCRing();
+  cdTimer = setInterval(() => {
+    cdSec--;
+    updateCRing();
+    if (cdSec <= 0) { cdRunning = false; stopCD(); doCapture(); }
+  }, 1000);
+}
+
+function stopCD() {
+  clearInterval(cdTimer); cdTimer = null;
+  cdRunning = false;
+  cring.classList.remove('on');
+}
+
+function updateCRing() {
+  cringNum.textContent = cdSec;
+  const elapsed = (CD_SEC - cdSec) / CD_SEC;
+  cringCrc.style.strokeDashoffset = CIRC * (1 - elapsed);
+}
+
+/* ═══════════════════════════════════════════
+   CAPTURE
+═══════════════════════════════════════════ */
+async function doCapture() {
+  if (!isCamOn || isCapturing) return;
+  if (manualCaptureMode) { resetPhase(phase); return; }
+  if (!isReady) return;
+
+  isCapturing = true;
+  manualCaptureMode = true;
+  updateCaptureButton();
+  btnCap.disabled = true;
+
+  /* Flash */
+  flashEl.style.transition = 'none';
+  flashEl.style.opacity = '.9';
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    flashEl.style.transition = 'opacity .4s ease';
+    flashEl.style.opacity = '0';
+  }));
+
+  /* Capture native res */
+  capCv.width  = video.videoWidth  || 1280;
+  capCv.height = video.videoHeight || 720;
+  capCv.getContext('2d').drawImage(video, 0, 0);
+  thumbImg.src = capCv.toDataURL('image/jpeg', .92);
+  thumb.style.display = 'block';
+
+  showPhaseHdr();
+  stepsEl.innerHTML = '<div class="spin-step"><div class="mini-spin"></div><span>Envoi et analyse en cours…</span></div>';
+  scanOv.classList.add('on');
+
+  capCv.toBlob(async (blob) => {
+    try {
+      setG('neutral', 'Extraction OCR…');
+      let ocrText = '';
+      if (!ocrReady) await initOCR();
+      if (ocrReady && ocrWorker) {
+        try {
+          const { data } = await ocrWorker.recognize(blob);
+          ocrText = data?.text ? data.text.trim() : '';
+        } catch (ocr_err) {
+          console.warn('[OCR] recognize failed', ocr_err);
+        }
+      }
+      const fd = new FormData();
+      fd.append('image', blob, 'capture.jpg');
+      fd.append('phase', phase);
+      if (sessionId) fd.append('session_id', sessionId);
+      if (ocrText) {
+        fd.append('donnees_ocr', JSON.stringify({ raw_text: ocrText }));
+      }
+      setG('neutral', 'Envoi et analyse…');
+      const r = await fetch('/interface/analyser/', { method:'POST', body:fd });
+      if (!r.ok) { const e = await r.json().catch(()=>({})); throw new Error(e.erreur || 'HTTP '+r.status); }
+      const data = await r.json();
+      scanOv.classList.remove('on');
+      await animSteps(data);
+      if (manualCaptureMode) btnCap.disabled = false;
+    } catch(e) {
+      scanOv.classList.remove('on');
+      stepsEl.innerHTML = `<div style="padding:16px;color:var(--ko);font-size:12px;">Erreur : ${esc(e.message)}</div>`;
+      isCapturing = false;
+      manualCaptureMode = false;
+      updateCaptureButton();
+      if (isReady) btnCap.disabled = false;
+    }
+  }, 'image/jpeg', .92);
+}
+
+/* ═══════════════════════════════════════════
+   STEP ANIMATION
+═══════════════════════════════════════════ */
+const STEP_DEFS = {
+  recto: [
+    { key:'qualite_acquisition', lbl:'Qualité d\'acquisition', n:'01' },
+    { key:'integrite_visuelle',  lbl:'Intégrité visuelle',    n:'02' },
+    { key:'coherence_textuelle', lbl:'Cohérence textuelle',   n:'03' },
+  ],
+  verso: [
+    { key:'qualite_acquisition', lbl:'Qualité d\'acquisition', n:'01' },
+    { key:'integrite_visuelle',  lbl:'Intégrité visuelle',    n:'02' },
+  ],
+};
+
+async function animSteps(data) {
+  // Récupérer la phase et le session_id de la réponse
+  const responsePhase = data.phase || phase;
+  if (data.session_id) sessionId = data.session_id;
+  
+  // Afficher les résultats selon la phase
+  if (responsePhase === 'recto') {
+    rectoRes = data.resultats || data;
+    await displayPhaseResults(data);
+    showPhaseActions('recto', data);
+  } else if (responsePhase === 'verso') {
+    versoRes = data.resultats || data;
+    await displayPhaseResults(data);
+    showPhaseActions('verso', data);
+  } else if (responsePhase === 'decision') {
+    coherenceRes = data.coherence;
+    decisionRes = data.decision_finale;
+    await displayDecisionResults(data);
+  }
+  
+  isCapturing = false;
+}
+
+async function displayPhaseResults(data) {
+  const resultats = data.resultats || data;
+  const defs = STEP_DEFS[phase] || STEP_DEFS.recto;
+  stepsEl.innerHTML = '';
+
+  for (const def of defs) {
+    await appendRunning(def);
+    await sleep(480 + Math.random() * 240);
+    await resolveStep(def, (resultats.validateurs || {})[def.key]);
+    await sleep(250);
+  }
+}
+
+async function displayDecisionResults(data) {
+  stepsEl.innerHTML = '';
+  const decision = data.decision_finale || {};
+  
+  const msg = `
+    <div style="padding:16px;text-align:center;">
+      <div class="dec-icon ${decision.statut_global === 'ACCEPTÉ' ? 'ok' : decision.statut_global === 'ACCEPTÉ_AVEC_RÉSERVES' ? 'rsv' : 'ko'}">
+        ${decision.statut_global === 'ACCEPTÉ' ? '✓' : decision.statut_global === 'ACCEPTÉ_AVEC_RÉSERVES' ? '!' : '✗'}
+      </div>
+      <div class="dec-label ${decision.statut_global === 'ACCEPTÉ' ? 'ok' : decision.statut_global === 'ACCEPTÉ_AVEC_RÉSERVES' ? 'rsv' : 'ko'}">
+        ${decision.statut_global || '—'}
+      </div>
+      <div class="dec-sub">
+        ${esc(decision.raison || '')}
+      </div>
+      <div class="dec-score-row" style="margin-top:12px;">
+        <span>Score Final</span>
+        <span class="dec-score-val">${(decision.score_final || 0).toFixed(1)}%</span>
+      </div>
+      ${(data.coherence?.details_coherence?.score_similarite_ocr != null) ? `
+        <div class="dec-score-row">
+          <span>Cohérence OCR</span>
+          <span class="dec-score-val">${(data.coherence.details_coherence.score_similarite_ocr || 0).toFixed(1)}%</span>
+        </div>
+      ` : ''}
+    </div>
+  `;
+  stepsEl.innerHTML = msg;
+  await sleep(500);
+}
+
+function appendRunning(def) {
+  return new Promise(ok => {
+    const el = mkStep(def.n, def.lbl, 'running', 'run', 'Analyse…', '');
+    el.id = 'st-' + def.key;
+    stepsEl.appendChild(el);
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('show'); ok(); }));
+  });
+}
+
+function resolveStep(def, v) {
+  return new Promise(ok => {
+    const el = document.getElementById('st-' + def.key);
+    if (!el) { ok(); return; }
+
+    if (!v) {
+      el.innerHTML = stepHtml(def.n, def.lbl, 'skip', 'skip', 'Non exécuté', null,
+        [{ t:'', m:'Données OCR non fournies' }]);
+      setTimeout(ok, 50); return;
+    }
+
+    const cls   = v.valide ? 'ok' : 'ko';
+    const badge = v.valide ? 'Validé' : 'Échoué';
+
+    /* Score from detail checks */
+    const dVals = Object.values(v.details || {});
+    const nbOk  = dVals.filter(d => d && d.valide).length;
+    const score = dVals.length ? Math.round((nbOk / dVals.length) * 100) : (v.valide ? 100 : 0);
+
+    /* Lines */
+    const lines = [];
+    dVals.forEach(d => { if (d && d.message) lines.push({ t: d.valide?'':'err', m: d.message }); });
+    (v.erreurs||[]).forEach(e => lines.push({ t:'err', m:e }));
+    (v.avertissements||[]).forEach(w => lines.push({ t:'wrn', m:w }));
+
+    el.innerHTML = stepHtml(v.valide?'✓':'✗', def.lbl, cls, cls, badge, score, lines.slice(0,6));
+    setTimeout(() => {
+      const f = el.querySelector('.sbar-fill');
+      if (f) f.style.width = score + '%';
+      setTimeout(ok, 50);
+    }, 60);
+  });
+}
+
+function stepHtml(num, lbl, numCls, badgeCls, badgeTxt, score, lines) {
+  const scoreHtml = score != null ? `
+    <div class="sbar-wrap">
+      <div class="sbar-track"><div class="sbar-fill ${badgeCls}" style="width:0"></div></div>
+      <div class="sbar-pct" style="color:var(--${badgeCls==='ok'?'ok':badgeCls==='ko'?'ko':'muted'})">${score}%</div>
+    </div>` : '';
+  const dHtml = (lines||[]).map(l =>
+    `<div class="dl ${l.t}">${esc(l.m)}</div>`).join('') || '';
+  return `
+    <div class="step-hd">
+      <div class="step-num ${numCls}">${num}</div>
+      <div class="step-title">${lbl}</div>
+      <div class="step-badge ${badgeCls}">${badgeTxt}</div>
+    </div>
+    ${scoreHtml}
+    ${dHtml ? '<div class="details">' + dHtml + '</div>' : ''}`;
+}
+
+function mkStep(num, lbl, numCls, badgeCls, badgeTxt, content) {
+  const el = document.createElement('div');
+  el.className = 'step';
+  el.innerHTML = stepHtml(num, lbl, numCls, badgeCls, badgeTxt, null, []);
+  return el;
+}
+
+/* ═══════════════════════════════════════════
+   PHASE MANAGEMENT
+═══════════════════════════════════════════ */
+function showPhaseHdr() {
+  idleView.style.display = 'none';
+  phaseHdr.classList.add('on');
+  const n = phase === 'recto' ? '01' : '02';
+  const f = phase === 'recto' ? 'Recto' : 'Verso';
+  phaseName.innerHTML = `<span>${n}</span> — ${f}`;
+  tabs();
+}
+
+function showPhaseActions(p, data) {
+  actBar.innerHTML = '';
+  actBar.classList.add('on');
+
+  const resultats = data.resultats || data;
+  const sc   = (resultats.score_acceptation || 0).toFixed(1);
+  const st   = (resultats.statut_global || '—').replace(/_/g,' ');
+  
+  const info = document.createElement('div');
+  info.style.cssText = 'font-size:10px;color:var(--muted);text-align:center;padding-bottom:2px;';
+  info.textContent   = `${p.toUpperCase()}  ·  Score ${sc}%  ·  ${st}`;
+  actBar.appendChild(info);
+
+  if (p === 'recto') {
+    mkBtn('btn-pri btn-full', 'Procéder au Verso', () => startVerso(), actBar);
+    mkBtn('btn-ghost btn-full', 'Recommencer le Recto', () => resetPhase('recto'), actBar);
+  } else if (p === 'verso') {
+    mkBtn('btn-pri btn-full', 'Valider et Décider', () => startDecision(), actBar);
+    mkBtn('btn-ghost btn-full', 'Recommencer le Verso', () => resetPhase('verso'), actBar);
+  }
+
+  tabs(p + '_done');
+}
+
+function startVerso() {
+  phase = 'verso';
+  manualCaptureMode = false;
+  stepsEl.innerHTML = '';
+  thumb.style.display = 'none';
+  decCard.classList.remove('show'); decCard.classList.remove('on');
+  actBar.innerHTML = ''; actBar.classList.remove('on');
+  capLbl.textContent = 'Verso';
+  phaseHdr.classList.add('on');
+  phaseName.innerHTML = '<span>02</span> — Verso';
+  isReady = false; qL = qS = qA = 0;
+  btnCap.disabled = true;
+  updateCaptureButton();
+  setG('neutral', 'Retournez la carte — cadrez le verso…');
+  tabs();
+}
+
+async function startDecision() {
+  if (!sessionId) {
+    alert('Erreur : sessionId manquant');
+    return;
+  }
+  
+  phase = 'decision';
+  manualCaptureMode = false;
+  stepsEl.innerHTML = '<div class="spin-step"><div class="mini-spin"></div><span>Validation de cohérence…</span></div>';
+  thumb.style.display = 'none';
+  actBar.innerHTML = ''; actBar.classList.remove('on');
+  capLbl.textContent = 'Décision';
+  phaseHdr.classList.add('on');
+  phaseName.innerHTML = '<span>03</span> — Décision';
+  
+  try {
+    // Appel API pour la phase décision (sans capture, juste validation cohérence)
+    const fd = new FormData();
+    fd.append('phase', 'decision');
+    fd.append('session_id', sessionId);
+    
+    const r = await fetch('/interface/analyser/', { method:'POST', body:fd });
+    if (!r.ok) { 
+      const e = await r.json().catch(()=>({})); 
+      throw new Error(e.erreur || 'HTTP '+r.status);
+    }
+    const data = await r.json();
+    await animSteps(data);
+    buildDecision();
+  } catch(e) {
+    stepsEl.innerHTML = `<div style="padding:16px;color:var(--ko);font-size:12px;">Erreur : ${esc(e.message)}</div>`;
+    actBar.innerHTML = ''; actBar.classList.add('on');
+    mkBtn('btn-pri btn-full', 'Recommencer', () => resetAll(), actBar);
+  }
+}
+
+function buildDecision() {
+  tabs('decision_done');
+
+  const decision = decisionRes || {};
+  const cls = decision.statut_global === 'ACCEPTÉ' ? 'ok' : 
+              decision.statut_global === 'ACCEPTÉ_AVEC_RÉSERVES' ? 'rsv' : 'ko';
+  const icon = decision.statut_global === 'ACCEPTÉ' ? '✓' :
+               decision.statut_global === 'ACCEPTÉ_AVEC_RÉSERVES' ? '!' : '✗';
+
+  decIcon.className = 'dec-icon ' + cls;
+  decIcon.textContent = icon;
+  decLabel.className  = 'dec-label ' + cls;
+  decLabel.textContent = decision.statut_global || 'ERREUR';
+  decSub.textContent   = decision.raison || '';
+  decScore.textContent  = (decision.score_final || 0).toFixed(1) + '%';
+  decFill.className = 'sbar-fill ' + cls;
+
+  decCard.classList.add('on');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    decCard.classList.add('show');
+    setTimeout(() => { decFill.style.width = (decision.score_final || 0) + '%'; }, 100);
+  }));
+
+  actBar.innerHTML = ''; actBar.classList.add('on');
+  mkBtn('btn-pri btn-full', 'Nouvelle analyse', () => resetAll(), actBar);
+}
+
+function resetPhase(p) {
+  if (p === 'recto') {
+    // Réinitialiser la phase recto uniquement
+    rectoRes = null;
+    sessionId = null;
+    phase = 'recto';
+  } else if (p === 'verso') {
+    // Réinitialiser la phase verso (garder session et recto)
+    versoRes = null;
+    phase = 'verso';
+  }
+  
+  manualCaptureMode = false;
+  stepsEl.innerHTML = '';
+  thumb.style.display = 'none';
+  actBar.innerHTML = ''; actBar.classList.remove('on');
+  decCard.classList.remove('show'); decCard.classList.remove('on');
+  
+  const n = p === 'verso' ? '02' : '01';
+  const f = p === 'verso' ? 'Verso' : 'Recto';
+  capLbl.textContent = f;
+  phaseName.innerHTML = `<span>${n}</span> — ${f}`;
+  
+  isReady = false; qL = qS = qA = 0; btnCap.disabled = true;
+  updateCaptureButton();
+  tabs();
+}
+
+function resetAll() {
+  rectoRes = null; versoRes = null; coherenceRes = null; decisionRes = null;
+  sessionId = null;
+  phase = 'recto'; isReady = false; isCapturing = false;
+  manualCaptureMode = false;
+  qL = qS = qA = 0;
+  stepsEl.innerHTML = '';
+  thumb.style.display = 'none';
+  actBar.innerHTML = ''; actBar.classList.remove('on');
+  decCard.classList.remove('show'); decCard.classList.remove('on');
+  phaseHdr.classList.remove('on');
+  idleView.style.display = '';
+  capLbl.textContent = 'Recto';
+  btnCap.disabled = true;
+  updateCaptureButton();
+  tabs('reset');
+  if (isCamOn) setG('neutral', 'Cadrez la carte dans le guide…');
+}
+
+/* ═══════════════════════════════════════════
+   PHASE TABS
+═══════════════════════════════════════════ */
+function tabs(event) {
+  const t1=document.getElementById('t1'), t2=document.getElementById('t2'), t3=document.getElementById('t3');
+  t1.className=t2.className=t3.className='ptab';
+  if (event==='reset') return;
+  if (phase==='recto' && event!=='recto_done') { t1.classList.add('active'); }
+  else if (event==='recto_done')               { t1.classList.add('done'); t2.classList.add('active'); }
+  else if (phase==='verso')                    { t1.classList.add('done'); t2.classList.add('active'); }
+  else if (phase==='decision')                 { t1.classList.add('done'); t2.classList.add('done'); t3.classList.add('active'); }
+}
+
+/* ═══════════════════════════════════════════
+   UTILS
+═══════════════════════════════════════════ */
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function mkBtn(cls, txt, fn, parent) {
+  const b = document.createElement('button');
+  b.className = 'btn ' + cls; b.textContent = txt; b.onclick = fn;
+  parent.appendChild(b);
+}
+</script>
+</body>
+</html>

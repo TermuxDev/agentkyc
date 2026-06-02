@@ -1,0 +1,41 @@
+# ============================================================
+#  Agent KYC — .gitignore
+# ============================================================
+
+# Environnement Python
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Django
+*.log
+db.sqlite3
+staticfiles/
+uploads/
+logs/
+
+# Variables d'environnement (NE JAMAIS committer)
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Certificats SSL (ne pas committer)
+certs/
+
+# Fichiers de backup
+config/settings_old.py
+ressources/
